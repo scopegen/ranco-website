@@ -37,7 +37,7 @@ export default function StickyActions() {
   return (
     <>
       {/* Desktop / tablet: floating circular buttons */}
-      <div className="fixed bottom-5 right-5 z-50 hidden flex-col gap-3 sm:flex">
+      <div data-cta-location="floating_buttons" className="fixed bottom-5 right-5 z-50 hidden flex-col gap-3 sm:flex">
         <a
           href={clinic.whatsappHref}
           target="_blank"
@@ -58,6 +58,7 @@ export default function StickyActions() {
 
       {/* Mobile: full-width bottom tab bar */}
       <div
+        data-cta-location="mobile_bottom_bar"
         className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-3 divide-x divide-black/10 rounded-t-2xl bg-white shadow-[0_-8px_24px_rgba(4,53,82,0.15)] sm:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >

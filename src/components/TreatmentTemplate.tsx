@@ -50,7 +50,7 @@ export default function TreatmentTemplate({ treatment }: { treatment: Treatment 
   return (
     <>
       {/* Hero — full-width banner photo with overlaid content; the floating header sits on top of it */}
-      <section className="relative overflow-hidden bg-[var(--color-navy)] pt-[78px] sm:pt-[100px] lg:pt-[112px]">
+      <section data-cta-location="treatment_hero" className="relative overflow-hidden bg-[var(--color-navy)] pt-[78px] sm:pt-[100px] lg:pt-[112px]">
         <div aria-hidden className="absolute inset-0">
           <Image src={heroImage} alt="" fill sizes="100vw" className="object-cover" priority />
           <div className="absolute inset-0 bg-gradient-to-b from-[var(--color-navy)]/90 via-[var(--color-navy)]/80 to-[var(--color-navy)]/95" />

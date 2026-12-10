@@ -35,3 +35,42 @@ Open [http://localhost:3000](http://localhost:3000) to view the site.
 
 Clinic details, services, doctor profiles, testimonials, and FAQ copy all live in a single
 typed file: `src/lib/data.ts`. Update content there rather than hunting through components.
+
+## Server-side tracking
+
+WhatsApp and call clicks are sent server-side to GA4 (Measurement Protocol), so they're counted
+even when ad blockers stop browser tags.
+
+- `src/components/CtaClickTracker.tsx` — one click listener for every `tel:` / WhatsApp link;
+  beacons the click to `/api/track/`. Click location comes from the nearest
+  `data-cta-location`, `<header>`, `<footer>` or `<section id>`.
+- `src/app/api/track/route.ts` — validates the click (same-origin only, two event types, no bots)
+  and forwards it.
+- `src/lib/server-tracking.ts` — builds the GA4 request. The visitor's `_ga` / `_ga_<stream>`
+  cookies (set by the GA4 tag in GTM) tie each click to their session and traffic source.
+
+| Click    | GA4 event    |
+| -------- | ------------ |
+| WhatsApp | `whatsapp`   |
+| Call     | `phone_call` |
+
+Each event carries `cta_location`, `page_location` and `tracking_source: "server"`.
+
+**Setup:** copy `.env.example` to `.env.local` and fill in `GA4_API_SECRET`; set
+`GA4_MEASUREMENT_ID` and `GA4_API_SECRET` on the host. Without the secret, nothing is sent
+(the server logs `[track] GA4 skipped` once). Set `TRACKING_DEBUG=1` locally to log payloads and
+validate GA4 hits without recording them.
+
+**AWS Amplify:** environment variables set in the Amplify console are only visible during the
+build, not to the server at runtime. The build spec must write them into `.env.production` before
+`npm run build`:
+
+```yaml
+build:
+  commands:
+    - env | grep -E '^(GA4_MEASUREMENT_ID|GA4_API_SECRET)=' >> .env.production
+    - npm run build
+```
+
+**GTM:** the GA4 `whatsapp` and `phone_call` event tags in GTM must stay paused, or GA4 counts
+each click twice. Google Ads conversion tags stay in GTM.
