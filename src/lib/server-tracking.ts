@@ -2,7 +2,7 @@
 // Only imported by src/app/api/track/route.ts — never import this from a
 // client component, it reads the GA4 API secret.
 
-export type CtaEvent = "whatsapp" | "phone_call";
+export type CtaEvent = "whatsapp" | "phone_call" | "direction";
 
 export type TrackContext = {
   event: CtaEvent;

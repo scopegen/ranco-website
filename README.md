@@ -38,21 +38,22 @@ typed file: `src/lib/data.ts`. Update content there rather than hunting through 
 
 ## Server-side tracking
 
-WhatsApp and call clicks are sent server-side to GA4 (Measurement Protocol), so they're counted
+WhatsApp, call and directions clicks are sent server-side to GA4 (Measurement Protocol), so they're counted
 even when ad blockers stop browser tags.
 
-- `src/components/CtaClickTracker.tsx` — one click listener for every `tel:` / WhatsApp link;
+- `src/components/CtaClickTracker.tsx` — one click listener for every `tel:` / WhatsApp / Google Maps link;
   beacons the click to `/api/track/`. Click location comes from the nearest
   `data-cta-location`, `<header>`, `<footer>` or `<section id>`.
-- `src/app/api/track/route.ts` — validates the click (same-origin only, two event types, no bots)
+- `src/app/api/track/route.ts` — validates the click (same-origin only, three event types, no bots)
   and forwards it.
 - `src/lib/server-tracking.ts` — builds the GA4 request. The visitor's `_ga` / `_ga_<stream>`
   cookies (set by the GA4 tag in GTM) tie each click to their session and traffic source.
 
-| Click    | GA4 event    |
-| -------- | ------------ |
-| WhatsApp | `whatsapp`   |
-| Call     | `phone_call` |
+| Click      | GA4 event    |
+| ---------- | ------------ |
+| WhatsApp   | `whatsapp`   |
+| Call       | `phone_call` |
+| Directions | `direction`  |
 
 Each event carries `cta_location`, `page_location` and `tracking_source: "server"`.
 
@@ -72,5 +73,5 @@ build:
     - npm run build
 ```
 
-**GTM:** the GA4 `whatsapp` and `phone_call` event tags in GTM must stay paused, or GA4 counts
+**GTM:** the GA4 `whatsapp`, `phone_call` and `direction` event tags in GTM must stay paused, or GA4 counts
 each click twice. Google Ads conversion tags stay in GTM.

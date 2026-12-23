@@ -2,24 +2,34 @@
 
 import { useEffect } from "react";
 
-// One document-level listener catches every WhatsApp / call link on the site
-// (header, hero, sticky bar, footer, …) — no per-button wiring needed.
+// One document-level listener catches every WhatsApp / call / directions link
+// on the site (header, hero, sticky bar, footer, …) — no per-button wiring needed.
 // Each click is beaconed to /api/track/, which forwards it to GA4.
 //
 // Click location comes from the nearest [data-cta-location], <header>,
 // <footer> or <section id>, in that order.
 
-type CtaEvent = "whatsapp" | "phone_call";
+type CtaEvent = "whatsapp" | "phone_call" | "direction";
 
 const ENDPOINT = "/api/track/"; // trailing slash: next.config has trailingSlash: true
 const REPEAT_WINDOW_MS = 1000;
+
+// Google Maps links: maps.app.goo.gl/x, goo.gl/maps/x, maps.google.com, google.co.in/maps/x
+function isMapsLink(url: URL): boolean {
+  const host = url.hostname;
+  if (host === "maps.app.goo.gl" || host.startsWith("maps.google.")) return true;
+  if (host === "goo.gl") return url.pathname.startsWith("/maps");
+  return /^(www\.)?google\.[a-z.]+$/.test(host) && url.pathname.startsWith("/maps");
+}
 
 function ctaEventFor(anchor: HTMLAnchorElement): CtaEvent | null {
   const href = anchor.href;
   if (href.startsWith("tel:")) return "phone_call";
   try {
-    const host = new URL(href).hostname;
+    const url = new URL(href);
+    const host = url.hostname;
     if (host === "wa.me" || host === "whatsapp.com" || host.endsWith(".whatsapp.com")) return "whatsapp";
+    if (isMapsLink(url)) return "direction";
   } catch {
     // not a URL we care about
   }

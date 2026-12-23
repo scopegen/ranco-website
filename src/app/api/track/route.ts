@@ -1,11 +1,11 @@
 import type { NextRequest } from "next/server";
 import { ga4SessionCookieName, sendCtaClickToGa4, type CtaEvent } from "@/lib/server-tracking";
 
-// Receives WhatsApp / call CTA clicks from CtaClickTracker (sent with
+// Receives WhatsApp / call / directions clicks from CtaClickTracker (sent with
 // navigator.sendBeacon) and forwards them to GA4 server-side.
 // Always answers 204 to the browser: tracking must never affect the visitor.
 
-const ALLOWED_EVENTS = new Set<CtaEvent>(["whatsapp", "phone_call"]);
+const ALLOWED_EVENTS = new Set<CtaEvent>(["whatsapp", "phone_call", "direction"]);
 const SITE_HOSTS = new Set(["rancodental.com", "www.rancodental.com"]);
 const MAX_BODY_BYTES = 4096;
 const BOT_UA = /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|facebookexternalhit/i;
