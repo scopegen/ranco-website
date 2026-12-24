@@ -1,0 +1,194 @@
+RANCO DENTAL - APPOINTMENT FORM: STATUS & NEXT STEPS
+====================================================
+Last updated: 24 Dec 2026
+Branch: feature/appointment-form   (pushed to origin + scopegen; NOT merged to main, so not live)
+
+FOR WHOEVER PICKS THIS UP (human or AI assistant)
+-------------------------------------------------
+- Read this whole file first. Section 4 is the current blocker; start there.
+- The form code is DONE and tested on our side. The only open item is the Google Apps
+  Script access problem (section 4), then the end-to-end test (section 5) and go-live (section 7).
+- Do NOT merge this branch into main until a localhost test has written a row to the
+  Sheet AND sent the email. main auto-deploys to the live site.
+- Repo / deploy workflow for this project:
+    * Two remotes; every push goes to BOTH:
+        origin   -> github.com/Sk-buddy/Ranco-Dental     (connected to Render, auto-deploys main)
+        scopegen -> github.com/scopegen/ranco-website
+      e.g.  git push origin <branch>  and  git push scopegen <branch>
+    * After pushing main, the live Render build takes a few minutes; "not visible yet"
+      right after a push is normal deploy lag.
+    * Commits are authored by the repo owner only; no AI co-author / attribution lines.
+- You will need your own .env.local (it is gitignored and never committed). See section 3.
+- Framework: Next.js 16 (App Router) - APIs differ from older versions; the project's
+  AGENTS.md says to check node_modules/next/dist/docs/ before writing Next.js code.
+
+
+1. WHAT THE FEATURE IS
+----------------------
+A sticky "Book Your Visit" form in the bottom-left corner of every page.
+- Auto-opens 2 seconds after the site loads. Has a close (X) button; Esc also closes.
+- After closing, a bubble stays bottom-left ("Book a Visit"); clicking it reopens the form.
+- Once closed or submitted, it does not auto-open again for that browser session
+  (sessionStorage key: ranco-booking-dismissed).
+- Fields: Name (required), Phone (required, +91, valid 10-digit Indian mobile),
+  Service (optional dropdown: the 8 services + Braces & Aligners, General Check-up, Other).
+- Mobile: bubble/form sit above the bottom tab bar (Direction / WhatsApp / Call).
+- Success screen thanks the visitor by first name; failure shows
+  "Couldn't send... call / WhatsApp us" so no lead is lost silently.
+- Pushes a GTM dataLayer event "appointment_form_submit" (service only, no name/phone)
+  for conversion tracking.
+
+
+2. HOW DATA FLOWS
+-----------------
+  Browser form  --POST-->  /api/lead/  (our Next.js server route)
+                               - re-validates name + phone
+                               - honeypot field "company": if filled = bot, fake success, nothing stored
+                               - adds secret, forwards to:
+                           Google Apps Script web app (doPost)
+                               - checks secret
+                               - appends row to Sheet tab "Leads"
+                               - sends notification email (MailApp) to NOTIFY_EMAIL
+
+The script URL and secret are server-side only (env vars), never sent to the browser.
+
+
+3. FILES (all on the branch)
+----------------------------
+src/components/AppointmentWidget.tsx   the form + bubble (client component)
+src/app/api/lead/route.ts              server route that validates and forwards to Google
+src/app/layout.tsx                     mounts <AppointmentWidget /> on every page
+src/app/globals.css                    restores cursor:pointer on buttons/links/selects site-wide
+                                       (Tailwind v4 removes it by default)
+.env.local  (NOT in git)               create it in the project root with two lines:
+                                         GOOGLE_SCRIPT_URL=<the Apps Script /exec URL>
+                                         LEAD_FORM_SECRET=<same value as SECRET in Script Properties>
+                                       Never prefix these with NEXT_PUBLIC_ (they must stay server-side).
+                                       Restart `npm run dev` after creating/changing it.
+
+
+4. CURRENT BLOCKER  <<< START HERE
+-----------------------------------
+The Apps Script was deployed from a Google Workspace account on the scopegen.in domain.
+Even with "Execute as: Me" + "Who has access: Anyone", Google answers every request
+with 403 "You need access" (confirmed: the URL shows "You need access" in an incognito window).
+
+Cause: the scopegen.in Workspace blocks access from outside the organisation, so the
+server (which is never signed in) is refused. Site code is fine. Tested: invalid phone -> 422,
+bot -> ignored, valid lead -> reaches Google -> refused (502) -> form shows error message.
+
+FIX - pick one:
+  Option B (recommended): move the script to a regular Gmail account (ideally the clinic's).
+    1. In that Gmail: create a Google Sheet, rename first tab to "Leads",
+       header row: Date & Time | Name | Phone | Service | Page
+    2. Extensions -> Apps Script -> paste the script in section 6.
+    3. Project Settings (gear) -> Script Properties -> add:
+         SECRET        = a NEW long random value (old one was shared in chat; don't reuse)
+         NOTIFY_EMAIL  = address(es) to receive alerts, comma-separated
+    4. Deploy -> New deployment -> type "Web app"
+         Execute as: Me    |    Who has access: Anyone   -> Deploy -> authorise
+         (on "unverified app" screen: Advanced -> Go to project)
+    5. Open the /exec URL in incognito. Must show "Script function not found: doGet"
+       (that means access works). If it says "You need access", it's still blocked.
+    6. Update .env.local with the new URL + new secret, restart `npm run dev`.
+
+  Option A: a scopegen.in admin enables external sharing:
+    admin.google.com -> Apps -> Google Workspace -> Drive and Docs -> Sharing settings
+    -> "Sharing outside of scopegen.in" = ON -> Save (can take up to ~1 hour).
+    Then Deploy -> Manage deployments -> pencil -> Version: New version -> Deploy.
+    (Turns on outside sharing for the whole Workspace - consider whether that's OK.)
+
+
+5. TESTING CHECKLIST (localhost works, no deploy needed)
+--------------------------------------------------------
+[ ] Incognito check on /exec URL shows "Script function not found: doGet"
+[ ] .env.local has the working URL + secret; dev server restarted
+[ ] Submit form on http://localhost:3000 -> success screen
+[ ] New row appears in the "Leads" sheet (date/time in IST, phone as +91 ...)
+[ ] Notification email arrives
+[ ] Wrong/blank phone shows inline error; X button and bubble work on desktop + mobile
+If a step fails: Apps Script -> Executions (left sidebar) shows the script's error;
+the Next.js terminal logs lines starting with [lead].
+
+Editing the script later: Deploy -> Manage deployments -> pencil -> Version: New version
+-> Deploy. Otherwise the live URL keeps running the old code. (URL stays the same.)
+
+
+6. APPS SCRIPT CODE (paste into Extensions -> Apps Script)
+----------------------------------------------------------
+const SHEET_NAME = 'Leads';
+
+function doPost(e) {
+  const props = PropertiesService.getScriptProperties();
+  const data = JSON.parse(e.postData.contents);
+
+  if (data.secret !== props.getProperty('SECRET')) {
+    return json({ ok: false, error: 'unauthorized' });
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000); // prevents two submissions colliding
+  try {
+    const time = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd MMM yyyy, hh:mm a');
+    SpreadsheetApp.getActive().getSheetByName(SHEET_NAME)
+      .appendRow([time, data.name, "'+91 " + data.phone, data.service || '—', data.page || '']);
+  } finally {
+    lock.releaseLock();
+  }
+
+  MailApp.sendEmail({
+    to: props.getProperty('NOTIFY_EMAIL'),
+    subject: 'New appointment request: ' + data.name,
+    htmlBody:
+      '<h2 style="color:#043552">New appointment request</h2>' +
+      '<p><b>Name:</b> ' + esc(data.name) + '<br>' +
+      '<b>Phone:</b> <a href="tel:+91' + esc(data.phone) + '">+91 ' + esc(data.phone) + '</a><br>' +
+      '<b>Service:</b> ' + esc(data.service || 'Not specified') + '<br>' +
+      '<b>Page:</b> ' + esc(data.page || '') + '</p>',
+  });
+
+  return json({ ok: true });
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+Limits: free Gmail ~100 notification emails/day (Workspace ~1,500).
+
+
+7. GOING LIVE (after the test passes)
+-------------------------------------
+1. Render dashboard -> the site's service -> Environment -> add:
+     GOOGLE_SCRIPT_URL = <working /exec URL>
+     LEAD_FORM_SECRET  = <same secret as Script Properties>
+2. Merge feature/appointment-form into main, push to origin AND scopegen
+   (origin -> Render auto-deploys main; takes a few minutes).
+3. Submit one real test on the live site; confirm row + email.
+4. Optional: in GTM, create a trigger on custom event "appointment_form_submit"
+   for Google Ads / GA4 conversion tracking.
+
+
+8. HISTORY (what has been done so far)
+--------------------------------------
+- Built the bottom-left sticky form + launcher bubble, styled to the site theme
+  (navy #043552 / teal #0cb9d3 / sky #79d2ed, Figtree headings).
+- Fixed: X button not closing (header text block was stacked over it; button now z-10).
+- Fixed: no pointer cursor on clickable elements (Tailwind v4 default) - global rule in globals.css.
+- Added /api/lead/ route + .env.local; form now really submits and shows an error state on failure.
+- Apps Script created in the scopegen.in Workspace and deployed with "Execute as: Me" + "Anyone".
+- Diagnosed 403 "You need access" -> Workspace blocks anonymous access (confirmed via incognito).
+- Committed and pushed to branch feature/appointment-form on both remotes; main untouched.
+- NEXT: redeploy the script from a regular Gmail account (or admin enables external sharing),
+  new secret, update .env.local, run the section 5 checklist, then section 7.
+
+
+9. GOTCHAS LEARNED
+------------------
+- If `npm run dev` shows "Module not found ... @vercel/turbopack-next/internal/font/google/font"
+  (Figtree font), it's a stale dev cache: stop the dev server, delete the .next folder, restart.
+- Only one `next dev` can run per project folder; a second one exits with
+  "Another next dev server is already running".
+- Editing files with Windows PowerShell 5.1 Get-Content/Set-Content garbles UTF-8 characters
+  (·, …, →) and adds a BOM. Use proper editors / UTF-8-aware tools.
+- The site uses trailingSlash: true, so the form posts to "/api/lead/" (with slash) to avoid
+  a redirect.
