@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Figtree, Noto_Sans } from "next/font/google";
 import "./globals.css";
 import StickyActions from "@/components/StickyActions";
+import AppointmentWidget from "@/components/AppointmentWidget";
 
 const GTM_ID = "GTM-NPFGZZK";
 
@@ -117,6 +118,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         {/* End Google Tag Manager (noscript) */}
         {children}
         <StickyActions />
+        <AppointmentWidget />
       </body>
     </html>
   );
