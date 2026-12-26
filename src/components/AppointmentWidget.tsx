@@ -45,7 +45,15 @@ async function submitLead(lead: Lead): Promise<void> {
   const res = await fetch("/api/lead/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...lead, page: window.location.href }),
+    body: JSON.stringify({
+      ...lead,
+      page: window.location.href,
+      // Context for the server-side GA4 generate_lead event only.
+      page_title: document.title,
+      page_referrer: document.referrer || undefined,
+      language: navigator.language,
+      screen_resolution: `${window.screen.width}x${window.screen.height}`,
+    }),
   });
   const data = (await res.json().catch(() => ({}))) as { ok?: boolean };
   if (!res.ok || !data.ok) throw new Error("Lead submission failed");

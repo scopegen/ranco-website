@@ -38,8 +38,8 @@ typed file: `src/lib/data.ts`. Update content there rather than hunting through 
 
 ## Server-side tracking
 
-WhatsApp, call and directions clicks are sent server-side to GA4 (Measurement Protocol), so they're counted
-even when ad blockers stop browser tags.
+WhatsApp, call and directions clicks, and appointment-form leads, are sent server-side to GA4
+(Measurement Protocol), so they're counted even when ad blockers stop browser tags.
 
 - `src/components/CtaClickTracker.tsx` — one click listener for every `tel:` / WhatsApp / Google Maps link;
   beacons the click to `/api/track/`. Click location comes from the nearest
@@ -54,6 +54,10 @@ even when ad blockers stop browser tags.
 | WhatsApp   | `whatsapp`   |
 | Call       | `phone_call` |
 | Directions | `direction`  |
+
+Appointment form: once the Google Sheet confirms the lead, `src/app/api/lead/route.ts` sends
+`generate_lead` with `lead_source: "appointment_form"` and the chosen `service`. It never sends the
+visitor's name or phone. Invalid, bot and failed submissions send nothing.
 
 Each event carries `cta_location`, `page_location` and `tracking_source: "server"`.
 

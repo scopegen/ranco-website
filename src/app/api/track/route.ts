@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { ga4SessionCookieName, sendCtaClickToGa4, type CtaEvent } from "@/lib/server-tracking";
+import { sendCtaClickToGa4, visitorFromRequest, type CtaEvent } from "@/lib/server-tracking";
 
 // Receives WhatsApp / call / directions clicks from CtaClickTracker (sent with
 // navigator.sendBeacon) and forwards them to GA4 server-side.
@@ -35,19 +35,6 @@ function isSameSite(request: NextRequest): boolean {
   }
 }
 
-/** Visitor IP as seen by CloudFront / the proxy in front of Next. */
-function clientIp(request: NextRequest): string | undefined {
-  const viewer = request.headers.get("cloudfront-viewer-address"); // "ip:port", also for IPv6
-  const ip =
-    (viewer?.includes(":") ? viewer.slice(0, viewer.lastIndexOf(":")) : undefined) ??
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    request.headers.get("x-real-ip") ??
-    undefined;
-  // Loopback addresses (local dev) are useless to GA4.
-  if (!ip || ip === "::1" || ip.startsWith("127.") || ip === "::ffff:127.0.0.1") return undefined;
-  return ip;
-}
-
 function str(value: unknown, max: number): string | undefined {
   return typeof value === "string" && value.length > 0 ? value.slice(0, max) : undefined;
 }
@@ -75,7 +62,6 @@ export async function POST(request: NextRequest) {
     return new Response(null, { status: 400 });
   }
 
-  const sessionCookie = ga4SessionCookieName();
   const result = await sendCtaClickToGa4({
     event,
     eventId,
@@ -85,12 +71,7 @@ export async function POST(request: NextRequest) {
     pageTitle: str(body.page_title, 200),
     language: str(body.language, 20)?.toLowerCase(),
     screenResolution: str(body.screen_resolution, 20),
-    ip: clientIp(request),
-    userAgent,
-    cookies: {
-      ga: request.cookies.get("_ga")?.value,
-      gaSession: sessionCookie ? request.cookies.get(sessionCookie)?.value : undefined,
-    },
+    ...visitorFromRequest(request),
   });
 
   if (result.skipped) {

@@ -1,13 +1,13 @@
-// Server-side forwarding of CTA clicks to GA4 via the Measurement Protocol.
-// Only imported by src/app/api/track/route.ts — never import this from a
-// client component, it reads the GA4 API secret.
+// Server-side forwarding of events to GA4 via the Measurement Protocol.
+// Only imported by the route handlers under src/app/api/ — never import this
+// from a client component, it reads the GA4 API secret.
+
+import type { NextRequest } from "next/server";
 
 export type CtaEvent = "whatsapp" | "phone_call" | "direction";
 
-export type TrackContext = {
-  event: CtaEvent;
-  eventId: string;
-  ctaLocation: string;
+/** The visitor and page an event belongs to; shared by every GA4 event we send. */
+export type Ga4Context = {
   pageLocation: string;
   pageReferrer?: string;
   pageTitle?: string;
@@ -20,6 +20,14 @@ export type TrackContext = {
     gaSession?: string; // _ga_<STREAM>
   };
 };
+
+export type TrackContext = Ga4Context & {
+  event: CtaEvent;
+  eventId: string;
+  ctaLocation: string;
+};
+
+type Ga4Params = Record<string, string | number | undefined>;
 
 export type SendResult = { ok: boolean; skipped?: string; detail?: string };
 
@@ -68,7 +76,42 @@ export function ga4SessionCookieName(): string | undefined {
   return id ? `_ga_${id.replace(/^G-/, "")}` : undefined;
 }
 
-export async function sendCtaClickToGa4(ctx: TrackContext): Promise<SendResult> {
+/** Visitor IP as seen by CloudFront / the proxy in front of Next. */
+function clientIp(request: NextRequest): string | undefined {
+  const viewer = request.headers.get("cloudfront-viewer-address"); // "ip:port", also for IPv6
+  const ip =
+    (viewer?.includes(":") ? viewer.slice(0, viewer.lastIndexOf(":")) : undefined) ??
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    request.headers.get("x-real-ip") ??
+    undefined;
+  // Loopback addresses (local dev) are useless to GA4.
+  if (!ip || ip === "::1" || ip.startsWith("127.") || ip === "::ffff:127.0.0.1") return undefined;
+  return ip;
+}
+
+/**
+ * What GA4 needs to know about the visitor, read from their request: the `_ga` /
+ * `_ga_<stream>` cookies (to join their session and traffic source), IP and user agent.
+ */
+export function visitorFromRequest(request: NextRequest): Pick<Ga4Context, "ip" | "userAgent" | "cookies"> {
+  const sessionCookie = ga4SessionCookieName();
+  return {
+    ip: clientIp(request),
+    userAgent: request.headers.get("user-agent") ?? undefined,
+    cookies: {
+      ga: request.cookies.get("_ga")?.value,
+      gaSession: sessionCookie ? request.cookies.get(sessionCookie)?.value : undefined,
+    },
+  };
+}
+
+/** WhatsApp / call / directions click. */
+export function sendCtaClickToGa4(ctx: TrackContext): Promise<SendResult> {
+  return sendGa4Event(ctx.event, { cta_location: ctx.ctaLocation, event_id: ctx.eventId }, ctx);
+}
+
+/** Sends one event to GA4. Never throws: failures come back as { ok: false }. */
+export async function sendGa4Event(name: string, params: Ga4Params, ctx: Ga4Context): Promise<SendResult> {
   const measurementId = process.env.GA4_MEASUREMENT_ID;
   const apiSecret = process.env.GA4_API_SECRET;
   if (!measurementId || !apiSecret) {
@@ -86,17 +129,16 @@ export async function sendCtaClickToGa4(ctx: TrackContext): Promise<SendResult> 
     },
     events: [
       {
-        name: ctx.event,
+        name,
         params: {
           // session_id + engagement_time_msec tie the event to the visitor's
           // current session so it inherits the session's traffic source.
           ...(sessionId ? { session_id: sessionId } : {}),
           engagement_time_msec: 100,
-          cta_location: ctx.ctaLocation,
           page_location: ctx.pageLocation,
           page_referrer: ctx.pageReferrer,
           page_title: ctx.pageTitle,
-          event_id: ctx.eventId,
+          ...params,
           tracking_source: "server",
         },
       },
@@ -120,8 +162,8 @@ export async function sendCtaClickToGa4(ctx: TrackContext): Promise<SendResult> 
 
     if (debug()) {
       const text = await res.text();
-      console.log("[track] GA4 payload", JSON.stringify(payload));
-      console.log("[track] GA4 validation", text);
+      console.log("[ga4] payload", JSON.stringify(payload));
+      console.log("[ga4] validation", text);
     }
     // GA4 returns 2xx even for bad payloads; validation only via debug endpoint.
     return { ok: res.ok, detail: `HTTP ${res.status}` };
