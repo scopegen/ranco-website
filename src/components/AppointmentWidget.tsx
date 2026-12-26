@@ -45,22 +45,22 @@ async function submitLead(lead: Lead): Promise<void> {
   const res = await fetch("/api/lead/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ...lead,
-      page: window.location.href,
-      // Context for the server-side GA4 generate_lead event only.
-      page_title: document.title,
-      page_referrer: document.referrer || undefined,
-      language: navigator.language,
-      screen_resolution: `${window.screen.width}x${window.screen.height}`,
-    }),
+    body: JSON.stringify({ ...lead, page: window.location.href }),
   });
   const data = (await res.json().catch(() => ({}))) as { ok?: boolean };
   if (!res.ok || !data.ok) throw new Error("Lead submission failed");
 
-  // Push a GTM event for conversion tracking. Only the service is sent, never name/phone.
+  // The lead is saved: tell GTM, which sends it on to GA4 and Google Ads.
+  // Only non-personal details go to the dataLayer: never the name or phone.
+  // Skipped when the hidden bot-trap field was filled (the server fakes success for bots).
+  if (lead.company) return;
   const w = window as unknown as { dataLayer?: Record<string, unknown>[] };
-  w.dataLayer?.push({ event: "appointment_form_submit", service: lead.service || "Not specified" });
+  w.dataLayer = w.dataLayer || [];
+  w.dataLayer.push({
+    event: "generate_lead",
+    lead_source: "appointment_form",
+    service: lead.service || "Not specified",
+  });
 }
 
 function readDismissed() {
