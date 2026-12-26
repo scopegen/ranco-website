@@ -26,6 +26,18 @@ function validate(name: string, phone: string): Errors {
 }
 
 /**
+ * Cleans what's typed or pasted into the phone box down to the 10-digit mobile number.
+ * A pasted "+91 98765 43210", "919876543210" or "09876543210" becomes "9876543210"
+ * instead of being cut off at the first 10 digits (which kept the wrong number).
+ */
+function toMobileDigits(raw: string): string {
+  let digits = raw.replace(/\D/g, "");
+  if (digits.length > 10 && digits.startsWith("91")) digits = digits.slice(2);
+  else if (digits.length > 10 && digits.startsWith("0")) digits = digits.slice(1);
+  return digits.slice(0, 10);
+}
+
+/**
  * Sends the lead to our own /api/lead/ route, which forwards it to the Google Sheet
  * and triggers the email notification. Throws if it wasn't stored.
  */
@@ -378,10 +390,9 @@ export default function AppointmentWidget() {
                     inputMode="numeric"
                     autoComplete="tel-national"
                     placeholder="98765 43210"
-                    maxLength={10}
                     value={phone}
                     onChange={(e) => {
-                      const digits = e.target.value.replace(/\D/g, "").slice(0, 10);
+                      const digits = toMobileDigits(e.target.value);
                       setPhone(digits);
                       revalidate(name, digits);
                     }}
